@@ -16,6 +16,11 @@ set "EXTRA_ARGS="
 :parse_args
 if "%~1"=="" goto args_done
 if /I "%~1"=="-s" (
+    if "%~2"=="" (
+        echo [ERROR] После -s необходимо указать серийник устройства.
+        pause
+        exit /b 1
+    )
     set "ADB_SERIAL=-s %~2"
     shift
     shift
@@ -84,6 +89,7 @@ set "POLICY_BAK=/data/local/tmp/orig_idps_policy.bak"
 set "TEMP_POLICY=%HERE%\tools\temp_root_policy.tar.gz"
 set "ROOT_MODE="
 set "WE_ENABLED_ROOT="
+set "POLICY_TOUCHED=0"
 set "ORIG_ENFORCE="
 
 REM --- Auto-detect or temporarily acquire root ---
@@ -101,11 +107,12 @@ if not defined ROOT_MODE (
         pause
         exit /b 1
     )
-    echo       Получаем временный root через одноразовую политику XDJA IDPS...
+    echo       Получаем временный root через одноразовую политику XDJA IDPS ^(до 15 сек^)...
     "%ADB_BIN%" %ADB_SERIAL% shell "if [ -f %POLICY_PATH% ]; then cp %POLICY_PATH% %POLICY_BAK% 2>/dev/null || true; fi" >nul 2>&1
     "%ADB_BIN%" %ADB_SERIAL% push "%TEMP_POLICY%" /data/local/tmp/temp_root_policy.tar.gz >nul
-    "%ADB_BIN%" %ADB_SERIAL% shell "cp /data/local/tmp/temp_root_policy.tar.gz %POLICY_PATH% && chmod 0644 %POLICY_PATH% && setprop ctl.restart xdja_idps" >nul 2>&1
-    for %%N in (1 2 3 4 5 6) do (
+    set "POLICY_TOUCHED=1"
+    "%ADB_BIN%" %ADB_SERIAL% shell "cp /data/local/tmp/temp_root_policy.tar.gz %POLICY_PATH% && chmod 0644 %POLICY_PATH%; setprop ctl.restart xdja_idps 2>/dev/null || true" >nul 2>&1
+    for %%N in (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15) do (
         if not defined ROOT_MODE (
             timeout /t 1 /nobreak >nul
             "%ADB_BIN%" %ADB_SERIAL% shell id 2>nul | findstr /C:"uid=0(" >nul
@@ -117,7 +124,8 @@ if not defined ROOT_MODE (
     )
 )
 if not defined ROOT_MODE (
-    echo [ERROR] Не удалось получить временный root-доступ на ГУ.
+    call :cleanup_root
+    echo [ERROR] Не удалось получить временный root-доступ на ГУ за 15 сек.
     echo Убедитесь, что машина включена и ADB подключён стабильно.
     echo.
     pause
@@ -126,20 +134,26 @@ if not defined ROOT_MODE (
 echo       Root-режим: %ROOT_MODE%
 
 if not exist "%HERE%\backups" mkdir "%HERE%\backups"
-for /f %%I in ('%PY_BIN% -c "import datetime; print(datetime.datetime.now().strftime('%%Y%%m%%d-%%H%%M%%S'))"') do set "TS=%%I"
+%PY_BIN% -c "import datetime; print(datetime.datetime.now().isoformat(timespec='seconds').replace(':','').replace('-',''))" > "%HERE%\backups\.ts.tmp"
+set /p TS=<"%HERE%\backups\.ts.tmp"
+del /Q "%HERE%\backups\.ts.tmp" >nul 2>&1
 set "BAK_FILE=%HERE%\backups\sceneengine.db.%TS%.bak"
 set "WORK_FILE=%HERE%\backups\work.%TS%.db"
 
-REM --- Read original SELinux mode ---
+REM --- Read original SELinux mode safely (handles spaces in paths) ---
 set "ORIG_ENFORCE=Enforcing"
-if "%ROOT_MODE%"=="native" (
-    for /f "usebackq delims=" %%E in (`"%ADB_BIN%" %ADB_SERIAL% shell getenforce`) do set "ORIG_ENFORCE=%%E"
-) else (
-    for /f "usebackq delims=" %%E in (`"%ADB_BIN%" %ADB_SERIAL% shell "su 0,shell sh -p -c getenforce"`) do set "ORIG_ENFORCE=%%E"
-)
+call :run_root "getenforce" > "%HERE%\backups\.enforce.tmp" 2>nul
+set /p ORIG_ENFORCE=<"%HERE%\backups\.enforce.tmp"
+del /Q "%HERE%\backups\.enforce.tmp" >nul 2>&1
 set "ORIG_ENFORCE=%ORIG_ENFORCE: =%"
 
 echo [1/5] Делаем резервную копию sceneengine.db ^(SELinux: %ORIG_ENFORCE%^)...
+call :run_root "setenforce 0; [ -f %DB% ]" >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] База %DB% не найдена на ГУ!
+    echo Откройте приложение «Микросцены» на ГУ хотя бы один раз и повторите запуск.
+    goto fail_restore
+)
 call :run_root "setenforce 0; cp %DB% /data/local/tmp/se.db.pull && chmod 644 /data/local/tmp/se.db.pull" >nul
 if errorlevel 1 goto fail_restore
 "%ADB_BIN%" %ADB_SERIAL% pull /data/local/tmp/se.db.pull "%BAK_FILE%" >nul
@@ -188,7 +202,7 @@ pause
 exit /b %VERIFY_RC%
 
 :fail_restore
-if /I "%ORIG_ENFORCE%"=="Enforcing" call :run_root "setenforce 1" >nul 2>&1
+if /I "%ORIG_ENFORCE%"=="Enforcing" if defined ROOT_MODE call :run_root "setenforce 1" >nul 2>&1
 if exist "%WORK_FILE%" del /Q "%WORK_FILE%" >nul 2>&1
 call :cleanup_root
 echo.
@@ -198,10 +212,12 @@ pause
 exit /b 1
 
 :cleanup_root
+if "%POLICY_TOUCHED%"=="1" (
+    "%ADB_BIN%" %ADB_SERIAL% shell "if [ -f %POLICY_BAK% ]; then mv -f %POLICY_BAK% %POLICY_PATH% && chmod 0644 %POLICY_PATH%; else rm -f %POLICY_PATH%; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >nul 2>&1
+)
 if "%WE_ENABLED_ROOT%"=="temp_idps" (
     echo [*] Отключаем временный root и возвращаем безопасный режим ADB...
-    call :run_root "if [ -f %POLICY_BAK% ]; then mv -f %POLICY_BAK% %POLICY_PATH% && chmod 0644 %POLICY_PATH%; else rm -f %POLICY_PATH%; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >nul 2>&1
-    call :run_root "printf '\x30' | dd of=/dev/__properties__/u:object_r:exported2_default_prop:s0 bs=1 seek=6896 count=1 conv=notrunc 2>/dev/null; printf '\x31' | dd of=/dev/__properties__/u:object_r:exported_secure_prop:s0 bs=1 seek=460 count=1 conv=notrunc 2>/dev/null; setprop service.adb.root 0; setprop ctl.restart adbd" >nul 2>&1
+    call :run_root "printf '0' | dd of=/dev/__properties__/u:object_r:exported2_default_prop:s0 bs=1 seek=6896 count=1 conv=notrunc 2>/dev/null; printf '1' | dd of=/dev/__properties__/u:object_r:exported_secure_prop:s0 bs=1 seek=460 count=1 conv=notrunc 2>/dev/null; setprop service.adb.root 0; setprop ctl.restart adbd" >nul 2>&1
 )
 exit /b 0
 

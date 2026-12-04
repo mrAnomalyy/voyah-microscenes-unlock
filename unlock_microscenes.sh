@@ -38,7 +38,7 @@ DB="/data/user/0/$PKG/files/sceneengine.db"
 POLICY_PATH="/mnt/vendor/persist/xdja_idps/data/update/policy/new_policy"
 POLICY_BAK="/data/local/tmp/orig_idps_policy.bak"
 TEMP_POLICY="$HERE/tools/temp_root_policy.tar.gz"
-ROOT_OFF_CMD='printf "\x30" | dd of=/dev/__properties__/u:object_r:exported2_default_prop:s0 bs=1 seek=6896 count=1 conv=notrunc 2>/dev/null; printf "\x31" | dd of=/dev/__properties__/u:object_r:exported_secure_prop:s0 bs=1 seek=460 count=1 conv=notrunc 2>/dev/null; setprop service.adb.root 0; setprop ctl.restart adbd'
+ROOT_OFF_CMD="printf '0' | dd of=/dev/__properties__/u:object_r:exported2_default_prop:s0 bs=1 seek=6896 count=1 conv=notrunc 2>/dev/null; printf '1' | dd of=/dev/__properties__/u:object_r:exported_secure_prop:s0 bs=1 seek=460 count=1 conv=notrunc 2>/dev/null; setprop service.adb.root 0; setprop ctl.restart adbd"
 
 echo "[0/5] Checking ADB connection..."
 if ! "${ADB[@]}" get-state >/dev/null 2>&1; then
@@ -49,6 +49,7 @@ fi
 
 ROOT_MODE=""
 WE_ENABLED_ROOT=""
+POLICY_TOUCHED=0
 ORIG_ENFORCE=""
 WORK_FILE=""
 
@@ -65,9 +66,11 @@ cleanup() {
   if [ "$ORIG_ENFORCE" = "Enforcing" ] && [ -n "$ROOT_MODE" ]; then
     ROOT 'setenforce 1' >/dev/null 2>&1 || true
   fi
+  if [ "$POLICY_TOUCHED" = "1" ]; then
+    "${ADB[@]}" shell "if [ -f $POLICY_BAK ]; then mv -f $POLICY_BAK $POLICY_PATH && chmod 0644 $POLICY_PATH; else rm -f $POLICY_PATH; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >/dev/null 2>&1 || true
+  fi
   if [ "$WE_ENABLED_ROOT" = "temp_idps" ]; then
-    echo "[*] Cleaning up temporary root and restoring safe ADB mode..."
-    ROOT "if [ -f $POLICY_BAK ]; then mv -f $POLICY_BAK $POLICY_PATH && chmod 0644 $POLICY_PATH; else rm -f $POLICY_PATH; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >/dev/null 2>&1 || true
+    echo "[*] Disabling temporary root and restoring safe ADB mode..."
     ROOT "$ROOT_OFF_CMD" >/dev/null 2>&1 || true
   fi
 }
@@ -85,11 +88,12 @@ if [ -z "$ROOT_MODE" ]; then
     echo "ERROR: Temporary root policy not found: $TEMP_POLICY" >&2
     exit 1
   fi
-  echo "      Acquiring temporary root via one-shot XDJA IDPS policy..."
+  echo "      Acquiring temporary root via one-shot XDJA IDPS policy (up to 15s)..."
   "${ADB[@]}" shell "if [ -f $POLICY_PATH ]; then cp $POLICY_PATH $POLICY_BAK 2>/dev/null || true; fi" >/dev/null 2>&1 || true
   "${ADB[@]}" push "$TEMP_POLICY" /data/local/tmp/temp_root_policy.tar.gz >/dev/null
-  "${ADB[@]}" shell "cp /data/local/tmp/temp_root_policy.tar.gz $POLICY_PATH && chmod 0644 $POLICY_PATH && setprop ctl.restart xdja_idps" >/dev/null 2>&1 || true
-  for _ in 1 2 3 4 5 6; do
+  POLICY_TOUCHED=1
+  "${ADB[@]}" shell "cp /data/local/tmp/temp_root_policy.tar.gz $POLICY_PATH && chmod 0644 $POLICY_PATH; setprop ctl.restart xdja_idps 2>/dev/null || true" >/dev/null 2>&1 || true
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     sleep 1
     if "${ADB[@]}" shell id 2>/dev/null | grep -q 'uid=0('; then
       ROOT_MODE="native"
@@ -100,7 +104,7 @@ if [ -z "$ROOT_MODE" ]; then
 fi
 
 if [ -z "$ROOT_MODE" ]; then
-  echo "ERROR: Could not acquire temporary root on the head unit." >&2
+  echo "ERROR: Could not acquire temporary root on the head unit within 15s." >&2
   exit 1
 fi
 echo "      Root mode: $ROOT_MODE${WE_ENABLED_ROOT:+ (temporary: $WE_ENABLED_ROOT)}"
@@ -113,6 +117,11 @@ WORK_FILE="$HERE/backups/work.$TS.db"
 ORIG_ENFORCE="$(ROOT 'getenforce' | tr -d '\r')"
 
 echo "[1/5] Backing up live sceneengine.db (SELinux: $ORIG_ENFORCE)"
+if ! ROOT "setenforce 0; [ -f $DB ]" >/dev/null 2>&1; then
+  echo "ERROR: $DB not found on the head unit." >&2
+  echo "Open the MicroScenes app on the head unit at least once so it initializes its database, then re-run." >&2
+  exit 1
+fi
 ROOT "setenforce 0; cp $DB /data/local/tmp/se.db.pull && chmod 644 /data/local/tmp/se.db.pull" >/dev/null
 "${ADB[@]}" pull /data/local/tmp/se.db.pull "$BAK_FILE" >/dev/null
 cp "$BAK_FILE" "$WORK_FILE"

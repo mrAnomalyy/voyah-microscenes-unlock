@@ -16,6 +16,11 @@ set "BAK_FILE="
 :parse_args
 if "%~1"=="" goto args_done
 if /I "%~1"=="-s" (
+    if "%~2"=="" (
+        echo [ERROR] После -s необходимо указать серийник устройства.
+        pause
+        exit /b 1
+    )
     set "ADB_SERIAL=-s %~2"
     shift
     shift
@@ -78,6 +83,7 @@ set "POLICY_BAK=/data/local/tmp/orig_idps_policy.bak"
 set "TEMP_POLICY=%HERE%\tools\temp_root_policy.tar.gz"
 set "ROOT_MODE="
 set "WE_ENABLED_ROOT="
+set "POLICY_TOUCHED=0"
 set "ORIG_ENFORCE="
 
 REM --- Auto-detect or temporarily acquire root ---
@@ -91,11 +97,12 @@ if not defined ROOT_MODE (
 )
 if not defined ROOT_MODE (
     if exist "%TEMP_POLICY%" (
-        echo [*] Получаем временный root через одноразовую политику XDJA IDPS...
+        echo [*] Получаем временный root через одноразовую политику XDJA IDPS ^(до 15 сек^)...
         "%ADB_BIN%" %ADB_SERIAL% shell "if [ -f %POLICY_PATH% ]; then cp %POLICY_PATH% %POLICY_BAK% 2>/dev/null || true; fi" >nul 2>&1
         "%ADB_BIN%" %ADB_SERIAL% push "%TEMP_POLICY%" /data/local/tmp/temp_root_policy.tar.gz >nul
-        "%ADB_BIN%" %ADB_SERIAL% shell "cp /data/local/tmp/temp_root_policy.tar.gz %POLICY_PATH% && chmod 0644 %POLICY_PATH% && setprop ctl.restart xdja_idps" >nul 2>&1
-        for %%N in (1 2 3 4 5 6) do (
+        set "POLICY_TOUCHED=1"
+        "%ADB_BIN%" %ADB_SERIAL% shell "cp /data/local/tmp/temp_root_policy.tar.gz %POLICY_PATH% && chmod 0644 %POLICY_PATH%; setprop ctl.restart xdja_idps 2>/dev/null || true" >nul 2>&1
+        for %%N in (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15) do (
             if not defined ROOT_MODE (
                 timeout /t 1 /nobreak >nul
                 "%ADB_BIN%" %ADB_SERIAL% shell id 2>nul | findstr /C:"uid=0(" >nul
@@ -108,18 +115,18 @@ if not defined ROOT_MODE (
     )
 )
 if not defined ROOT_MODE (
-    echo [ERROR] Не удалось получить временный root-доступ на ГУ.
+    call :cleanup_root
+    echo [ERROR] Не удалось получить временный root-доступ на ГУ за 15 сек.
     echo.
     pause
     exit /b 1
 )
 
+if not exist "%HERE%\backups" mkdir "%HERE%\backups"
 set "ORIG_ENFORCE=Enforcing"
-if "%ROOT_MODE%"=="native" (
-    for /f "usebackq delims=" %%E in (`"%ADB_BIN%" %ADB_SERIAL% shell getenforce`) do set "ORIG_ENFORCE=%%E"
-) else (
-    for /f "usebackq delims=" %%E in (`"%ADB_BIN%" %ADB_SERIAL% shell "su 0,shell sh -p -c getenforce"`) do set "ORIG_ENFORCE=%%E"
-)
+call :run_root "getenforce" > "%HERE%\backups\.enforce.tmp" 2>nul
+set /p ORIG_ENFORCE=<"%HERE%\backups\.enforce.tmp"
+del /Q "%HERE%\backups\.enforce.tmp" >nul 2>&1
 set "ORIG_ENFORCE=%ORIG_ENFORCE: =%"
 
 echo Восстанавливаем резервную копию:
@@ -142,7 +149,7 @@ pause
 exit /b 0
 
 :fail
-if /I "%ORIG_ENFORCE%"=="Enforcing" call :run_root "setenforce 1" >nul 2>&1
+if /I "%ORIG_ENFORCE%"=="Enforcing" if defined ROOT_MODE call :run_root "setenforce 1" >nul 2>&1
 call :cleanup_root
 echo [ERROR] Не удалось восстановить резервную копию.
 echo.
@@ -150,10 +157,12 @@ pause
 exit /b 1
 
 :cleanup_root
+if "%POLICY_TOUCHED%"=="1" (
+    "%ADB_BIN%" %ADB_SERIAL% shell "if [ -f %POLICY_BAK% ]; then mv -f %POLICY_BAK% %POLICY_PATH% && chmod 0644 %POLICY_PATH%; else rm -f %POLICY_PATH%; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >nul 2>&1
+)
 if "%WE_ENABLED_ROOT%"=="temp_idps" (
     echo [*] Отключаем временный root и возвращаем безопасный режим ADB...
-    call :run_root "if [ -f %POLICY_BAK% ]; then mv -f %POLICY_BAK% %POLICY_PATH% && chmod 0644 %POLICY_PATH%; else rm -f %POLICY_PATH%; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >nul 2>&1
-    call :run_root "printf '\x30' | dd of=/dev/__properties__/u:object_r:exported2_default_prop:s0 bs=1 seek=6896 count=1 conv=notrunc 2>/dev/null; printf '\x31' | dd of=/dev/__properties__/u:object_r:exported_secure_prop:s0 bs=1 seek=460 count=1 conv=notrunc 2>/dev/null; setprop service.adb.root 0; setprop ctl.restart adbd" >nul 2>&1
+    call :run_root "printf '0' | dd of=/dev/__properties__/u:object_r:exported2_default_prop:s0 bs=1 seek=6896 count=1 conv=notrunc 2>/dev/null; printf '1' | dd of=/dev/__properties__/u:object_r:exported_secure_prop:s0 bs=1 seek=460 count=1 conv=notrunc 2>/dev/null; setprop service.adb.root 0; setprop ctl.restart adbd" >nul 2>&1
 )
 exit /b 0
 
