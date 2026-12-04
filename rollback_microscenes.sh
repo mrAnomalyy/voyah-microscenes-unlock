@@ -68,9 +68,6 @@ cleanup() {
     echo "[*] Cleaning up temporary root and restoring safe ADB mode..."
     ROOT "if [ -f $POLICY_BAK ]; then mv -f $POLICY_BAK $POLICY_PATH && chmod 0644 $POLICY_PATH; else rm -f $POLICY_PATH; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >/dev/null 2>&1 || true
     ROOT "$ROOT_OFF_CMD" >/dev/null 2>&1 || true
-  elif [ "$WE_ENABLED_ROOT" = "toggle" ]; then
-    echo "[*] Disabling temporary ADB root..."
-    "${ADB[@]}" shell "sh /data/local/voyahmods/toggle_adb_root.sh off" >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
@@ -79,13 +76,6 @@ if "${ADB[@]}" shell id 2>/dev/null | grep -q 'uid=0('; then
   ROOT_MODE="native"
 elif "${ADB[@]}" shell "su 0,shell sh -p -c 'id'" 2>/dev/null | grep -q 'uid=0('; then
   ROOT_MODE="su"
-elif "${ADB[@]}" shell "[ -f /data/local/voyahmods/toggle_adb_root.sh ]" 2>/dev/null; then
-  "${ADB[@]}" shell "sh /data/local/voyahmods/toggle_adb_root.sh on" >/dev/null 2>&1 || true
-  sleep 3
-  if "${ADB[@]}" shell id 2>/dev/null | grep -q 'uid=0('; then
-    ROOT_MODE="native"
-    WE_ENABLED_ROOT="toggle"
-  fi
 fi
 
 if [ -z "$ROOT_MODE" ] && [ -f "$TEMP_POLICY" ]; then

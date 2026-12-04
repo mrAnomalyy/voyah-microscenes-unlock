@@ -90,18 +90,6 @@ if not defined ROOT_MODE (
     if not errorlevel 1 set "ROOT_MODE=su"
 )
 if not defined ROOT_MODE (
-    "%ADB_BIN%" %ADB_SERIAL% shell "[ -f /data/local/voyahmods/toggle_adb_root.sh ] && echo OK" 2>nul | findstr /C:"OK" >nul
-    if not errorlevel 1 (
-        "%ADB_BIN%" %ADB_SERIAL% shell "sh /data/local/voyahmods/toggle_adb_root.sh on" >nul 2>&1
-        timeout /t 3 /nobreak >nul
-        "%ADB_BIN%" %ADB_SERIAL% shell id 2>nul | findstr /C:"uid=0(" >nul
-        if not errorlevel 1 (
-            set "ROOT_MODE=native"
-            set "WE_ENABLED_ROOT=toggle"
-        )
-    )
-)
-if not defined ROOT_MODE (
     if exist "%TEMP_POLICY%" (
         echo [*] Получаем временный root через одноразовую политику XDJA IDPS...
         "%ADB_BIN%" %ADB_SERIAL% shell "if [ -f %POLICY_PATH% ]; then cp %POLICY_PATH% %POLICY_BAK% 2>/dev/null || true; fi" >nul 2>&1
@@ -166,10 +154,6 @@ if "%WE_ENABLED_ROOT%"=="temp_idps" (
     echo [*] Отключаем временный root и возвращаем безопасный режим ADB...
     call :run_root "if [ -f %POLICY_BAK% ]; then mv -f %POLICY_BAK% %POLICY_PATH% && chmod 0644 %POLICY_PATH%; else rm -f %POLICY_PATH%; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >nul 2>&1
     call :run_root "printf '\x30' | dd of=/dev/__properties__/u:object_r:exported2_default_prop:s0 bs=1 seek=6896 count=1 conv=notrunc 2>/dev/null; printf '\x31' | dd of=/dev/__properties__/u:object_r:exported_secure_prop:s0 bs=1 seek=460 count=1 conv=notrunc 2>/dev/null; setprop service.adb.root 0; setprop ctl.restart adbd" >nul 2>&1
-)
-if "%WE_ENABLED_ROOT%"=="toggle" (
-    echo [*] Отключаем временный ADB root...
-    "%ADB_BIN%" %ADB_SERIAL% shell "sh /data/local/voyahmods/toggle_adb_root.sh off" >nul 2>&1
 )
 exit /b 0
 
