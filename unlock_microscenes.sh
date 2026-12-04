@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Unlock hidden PHEV micro-scene skills (BU03: Energy Mode, fuel conditions) on VOYAH H53.
-# Requires: adb, python3, and root access (`adb root` or `su 0,shell`).
+# Prerequisites: MicroScenes installed + USB ADB connection.
+# Root access is acquired temporarily when needed and automatically disabled on exit.
 # Usage: ./unlock_microscenes.sh [-s SERIAL] [--flags BU03] [--all-flags] [--db-version 99.0]
 set -euo pipefail
 
@@ -34,12 +35,86 @@ ADB=(adb)
 
 PKG="com.voyah_invent.scenario"
 DB="/data/user/0/$PKG/files/sceneengine.db"
+POLICY_PATH="/mnt/vendor/persist/xdja_idps/data/update/policy/new_policy"
+POLICY_BAK="/data/local/tmp/orig_idps_policy.bak"
+TEMP_POLICY="$HERE/tools/temp_root_policy.tar.gz"
+ROOT_OFF_CMD='printf "\x30" | dd of=/dev/__properties__/u:object_r:exported2_default_prop:s0 bs=1 seek=6896 count=1 conv=notrunc 2>/dev/null; printf "\x31" | dd of=/dev/__properties__/u:object_r:exported_secure_prop:s0 bs=1 seek=460 count=1 conv=notrunc 2>/dev/null; setprop service.adb.root 0; setprop ctl.restart adbd'
 
-if "${ADB[@]}" shell id 2>/dev/null | grep -q 'uid=0('; then
-  ROOT() { "${ADB[@]}" shell "$1"; }
-else
-  ROOT() { "${ADB[@]}" shell "su 0,shell sh -p -c '$1'"; }
+echo "[0/5] Checking ADB connection..."
+if ! "${ADB[@]}" get-state >/dev/null 2>&1; then
+  echo "ERROR: No ADB device found. Connect USB cable and enable ADB on the head unit." >&2
+  "${ADB[@]}" devices
+  exit 1
 fi
+
+ROOT_MODE=""
+WE_ENABLED_ROOT=""
+ORIG_ENFORCE=""
+WORK_FILE=""
+
+ROOT() {
+  if [ "$ROOT_MODE" = "native" ]; then
+    "${ADB[@]}" shell "$1"
+  else
+    "${ADB[@]}" shell "su 0,shell sh -p -c '$1'"
+  fi
+}
+
+cleanup() {
+  [ -n "$WORK_FILE" ] && rm -f "$WORK_FILE"
+  if [ "$ORIG_ENFORCE" = "Enforcing" ] && [ -n "$ROOT_MODE" ]; then
+    ROOT 'setenforce 1' >/dev/null 2>&1 || true
+  fi
+  if [ "$WE_ENABLED_ROOT" = "temp_idps" ]; then
+    echo "[*] Cleaning up temporary root and restoring safe ADB mode..."
+    ROOT "if [ -f $POLICY_BAK ]; then mv -f $POLICY_BAK $POLICY_PATH && chmod 0644 $POLICY_PATH; else rm -f $POLICY_PATH; fi; rm -f /data/local/tmp/temp_root_policy.tar.gz" >/dev/null 2>&1 || true
+    ROOT "$ROOT_OFF_CMD" >/dev/null 2>&1 || true
+  elif [ "$WE_ENABLED_ROOT" = "toggle" ]; then
+    echo "[*] Disabling temporary ADB root..."
+    "${ADB[@]}" shell "sh /data/local/voyahmods/toggle_adb_root.sh off" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+# Auto-detect or temporarily acquire root
+if "${ADB[@]}" shell id 2>/dev/null | grep -q 'uid=0('; then
+  ROOT_MODE="native"
+elif "${ADB[@]}" shell "su 0,shell sh -p -c 'id'" 2>/dev/null | grep -q 'uid=0('; then
+  ROOT_MODE="su"
+elif "${ADB[@]}" shell "[ -f /data/local/voyahmods/toggle_adb_root.sh ]" 2>/dev/null; then
+  echo "      Enabling temporary ADB root via toggle_adb_root.sh..."
+  "${ADB[@]}" shell "sh /data/local/voyahmods/toggle_adb_root.sh on" >/dev/null 2>&1 || true
+  sleep 3
+  if "${ADB[@]}" shell id 2>/dev/null | grep -q 'uid=0('; then
+    ROOT_MODE="native"
+    WE_ENABLED_ROOT="toggle"
+  fi
+fi
+
+if [ -z "$ROOT_MODE" ]; then
+  if [ ! -f "$TEMP_POLICY" ]; then
+    echo "ERROR: Temporary root policy not found: $TEMP_POLICY" >&2
+    exit 1
+  fi
+  echo "      Acquiring temporary root via one-shot XDJA IDPS policy..."
+  "${ADB[@]}" shell "if [ -f $POLICY_PATH ]; then cp $POLICY_PATH $POLICY_BAK 2>/dev/null || true; fi" >/dev/null 2>&1 || true
+  "${ADB[@]}" push "$TEMP_POLICY" /data/local/tmp/temp_root_policy.tar.gz >/dev/null
+  "${ADB[@]}" shell "cp /data/local/tmp/temp_root_policy.tar.gz $POLICY_PATH && chmod 0644 $POLICY_PATH && setprop ctl.restart xdja_idps" >/dev/null 2>&1 || true
+  for _ in 1 2 3 4 5 6; do
+    sleep 1
+    if "${ADB[@]}" shell id 2>/dev/null | grep -q 'uid=0('; then
+      ROOT_MODE="native"
+      WE_ENABLED_ROOT="temp_idps"
+      break
+    fi
+  done
+fi
+
+if [ -z "$ROOT_MODE" ]; then
+  echo "ERROR: Could not acquire temporary root on the head unit." >&2
+  exit 1
+fi
+echo "      Root mode: $ROOT_MODE${WE_ENABLED_ROOT:+ (temporary: $WE_ENABLED_ROOT)}"
 
 mkdir -p "$HERE/backups"
 TS="$(date +%Y%m%d-%H%M%S)"
@@ -47,13 +122,6 @@ BAK_FILE="$HERE/backups/sceneengine.db.$TS.bak"
 WORK_FILE="$HERE/backups/work.$TS.db"
 
 ORIG_ENFORCE="$(ROOT 'getenforce' | tr -d '\r')"
-cleanup() {
-  rm -f "$WORK_FILE"
-  if [ "$ORIG_ENFORCE" = "Enforcing" ]; then
-    ROOT 'setenforce 1' >/dev/null 2>&1 || true
-  fi
-}
-trap cleanup EXIT
 
 echo "[1/5] Backing up live sceneengine.db (SELinux: $ORIG_ENFORCE)"
 ROOT "setenforce 0; cp $DB /data/local/tmp/se.db.pull && chmod 644 /data/local/tmp/se.db.pull" >/dev/null
