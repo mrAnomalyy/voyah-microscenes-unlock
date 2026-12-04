@@ -2,7 +2,39 @@
 
 Разблокировка скрытых PHEV-действий и условий в штатном приложении микросцен **VOYAH H53 (Passion)** (`com.voyah_invent.scenario`) — **без Frida, без модификации APK и без нарушения платформенной подписи VOYAH**.
 
-## Что разблокируется (флаг `BU03`)
+---
+
+## Простая инструкция (для новичков)
+
+Всё делается **в один клик** с ноутбука на Windows (или Mac), подключённого к машине по USB.
+
+### Что нужно заранее
+1. На ГУ уже установлены **Микросцены** (например, через Passion NG) и вы хотя бы один раз их открывали.
+2. На ГУ есть **root-доступ** по ADB (`adb root` или `su 0,shell`).
+3. USB-кабель от ноутбука к USB-порту передачи данных в машине.
+
+### Шаги для Windows
+1. **Скачайте этот репозиторий:** нажмите зелёную кнопку **Code → Download ZIP** и распакуйте архив в любую папку (например, `C:\voyah-unlock`).
+2. **Установите Python 3** (если ещё не установлен): скачайте с [python.org/downloads](https://www.python.org/downloads/) и при установке **обязательно поставьте галочку «Add python.exe to PATH»**.
+3. **Положите `adb.exe` рядом со скриптом** (если `adb` ещё не установлен в системе): скачайте [Android Platform Tools для Windows](https://developer.android.com/tools/releases/platform-tools) и распакуйте папку `platform-tools` внутрь `C:\voyah-unlock` (или просто скопируйте `adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll` прямо рядом с `unlock_microscenes.bat`).
+4. **Подключите ноутбук к машине по USB** (убедитесь, что ADB на ГУ включён).
+5. **Дважды кликните `unlock_microscenes.bat`** и подождите ~25 секунд.
+   - Скрипт сам сделает резервную копию базы в папку `backups\`, добавит скрытые функции, перезапустит микросцены и напишет **`ГОТОВО!`**.
+6. Откройте на ГУ приложение **Микросцены** → создание/редактирование сцены → **Действие → Вождение** — там появится пункт **«Режим энергии»** (`能源模式`: Умный / EV / Топливо), а также лючок бензобака и условия по запасу хода / остатку топлива.
+
+> **Как откатить назад:** просто дважды кликните `rollback_microscenes.bat` — он автоматически вернёт последний сохранённый бэкап из папки `backups\`.
+
+### Шаги для macOS / Linux
+```bash
+chmod +x unlock_microscenes.sh rollback_microscenes.sh
+./unlock_microscenes.sh
+# откат:
+./rollback_microscenes.sh
+```
+
+---
+
+## Что именно разблокируется (флаг `BU03`)
 
 | Skill ID | Тип | Категория | Название | Что делает |
 |---|---|---|---|---|
@@ -36,7 +68,7 @@ getConfig(jSONObject, Ecu.ID_CONFIG_POWER_MODE, "BU01", "BU03", "", "");
 
 ---
 
-## Как работает решение
+## Как работает решение (технические детали)
 
 Мы не трогаем APK и не инжектим Frida — правим **только локальную SQLite-базу данных приложения**:
 
@@ -58,30 +90,20 @@ getConfig(jSONObject, Ecu.ID_CONFIG_POWER_MODE, "BU01", "BU03", "", "");
 
 ## Состав репозитория
 
+- `unlock_microscenes.bat` / `rollback_microscenes.bat` — скрипты в один клик для **Windows**.
+- `unlock_microscenes.sh` / `rollback_microscenes.sh` — скрипты для **macOS / Linux**.
 - `patch_sceneengine_db.py` — автономный Python 3 скрипт (только stdlib, без `protoc`/зависимостей) для инспекции и патчинга `sceneengine.db`.
 - `bu03_skills_append.pb` — готовые 2366 байт Protobuf-записей (5 скиллов `BU03` с очищенным `property`), которые можно напрямую дописать в `skills.content`.
-- `unlock_microscenes.sh` — автоматический скрипт: бэкап → патч → загрузка с сохранением `chown`/`chmod`/`chcon` → перезапуск `ScenarioService` → проверка по `logcat`.
-- `rollback_microscenes.sh` — откат к сохранённому бэкапу.
 
 ---
 
-## Быстрый старт (ADB + root)
-
-Требования: подключённое по USB ГУ с root-доступом (`adb root` либо `su 0,shell`), `adb` и `python3` на компьютере.
+## Продвинутое использование (CLI)
 
 ```bash
-# 1. Разблокировать 5 PHEV-скиллов (создаст бэкап в ./backups/)
-./unlock_microscenes.sh
-# или с указанием серийника:
+# Указать конкретный серийник устройства
 ./unlock_microscenes.sh -s <SERIAL>
+unlock_microscenes.bat -s <SERIAL>
 
-# 2. Откат при необходимости
-./rollback_microscenes.sh
-```
-
-Ручная работа с файлом БД:
-
-```bash
 # Просмотр содержимого skills в sceneengine.db
 python3 patch_sceneengine_db.py --inspect sceneengine.db
 
@@ -119,7 +141,7 @@ python3 patch_sceneengine_db.py --self-test libsceneenginectrl_jni.so sceneengin
 ## Ограничения
 
 - Проверено на `com.voyah_invent.scenario` v2.0.9 / `com.voyah_invent.valserver` v2.1.0. При обновлении APK рекомендуется прогнать `--self-test`.
-- Сброс данных приложения («Очистить данные» в настройках Android) удалит `sceneengine.db` и вернёт заводской набор — достаточно запустить `unlock_microscenes.sh` повторно.
+- Сброс данных приложения («Очистить данные» в настройках Android) удалит `sceneengine.db` и вернёт заводской набор — достаточно запустить `unlock_microscenes.bat` / `unlock_microscenes.sh` повторно.
 - Аналогичным образом можно разблокировать другие флаги (`FD01`, `SA05`, `WN05` и т.д.) через `--flags` и `--skills-json`.
 
 ## Лицензия
