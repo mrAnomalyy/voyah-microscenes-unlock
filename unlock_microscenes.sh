@@ -142,9 +142,9 @@ ROOT "am startservice $PKG/.service.ScenarioService" >/dev/null
 sleep 20
 
 echo "[5/5] Verifying via logcat"
-LOG="$("${ADB[@]}" shell 'logcat -d' | tr -d '\r')"
-echo "$LOG" | grep -E "now use (local|built-in) skilllist" || true
-if echo "$LOG" | grep -q "available skill \[能源模式\](42485)"; then
+LOG="$("${ADB[@]}" shell 'logcat -d' | LC_ALL=C tr -d '\r')"
+echo "$LOG" | grep -aE "now use (local|built-in) skilllist" || true
+if echo "$LOG" | grep -aq "available skill \[能源模式\](42485)"; then
   echo "OK: Energy Mode (42485) and BU03 skills are unlocked!"
   echo "Backup saved at: $BAK_FILE"
 else
