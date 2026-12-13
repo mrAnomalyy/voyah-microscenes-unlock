@@ -106,6 +106,11 @@ getConfig(jSONObject, Ecu.ID_CONFIG_POWER_MODE, "BU01", "BU03", "", "");
 ./unlock_microscenes.sh -s <SERIAL>
 unlock_microscenes.bat -s <SERIAL>
 
+# Опционально: дополнительно разблокировать высоту ближнего света (42242, FD01)
+# и вкл/выкл главного/пассажирского экранов (45059/45060, SCREENS)
+./unlock_microscenes.sh --flags BU03,FD01,SCREENS
+unlock_microscenes.bat --flags BU03,FD01,SCREENS
+
 # Просмотр содержимого skills в sceneengine.db
 python3 patch_sceneengine_db.py --inspect sceneengine.db
 

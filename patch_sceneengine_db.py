@@ -254,6 +254,111 @@ BUILTIN_BU03_SKILLS: List[dict] = [
         ],
         "outargs": [],
     },
+    {
+        "name": "近光灯高度",
+        "version": "H53A3632802AS",
+        "type": 0,
+        "steps": [
+            {
+                "type": 1,
+                "judgement": "",
+                "expression": {},
+                "serviceId": "0x0008",
+                "methodId": "0x0003",
+                "service": "Lighting",
+                "instance": 1,
+                "method": "setExtLightHeightAuto",
+                "params": [
+                    {"name": "height", "value": "0", "isinput": True},
+                    {"name": "result", "value": "0", "isinput": False},
+                ],
+            }
+        ],
+        "sort": "6,1,2",
+        "id": 42242,
+        "category": "车灯,外灯",
+        "desc": "近光灯高度%d",
+        "property": "FD01",
+        "inargs": [
+            {
+                "name": "extLightHeight",
+                "type": 7,
+                "desc": "int,radiolistvel,低:1*中低:2*中:3*中高:4*高:5",
+                "value": "3",
+            }
+        ],
+        "outargs": [],
+    },
+    {
+        "name": "主屏开关",
+        "version": "H53A3632802AS",
+        "type": 0,
+        "steps": [
+            {
+                "type": 1,
+                "judgement": "",
+                "expression": {},
+                "serviceId": "0x0004",
+                "methodId": "0x0011",
+                "service": "Driving",
+                "instance": 1,
+                "method": "setMainScreenOnOffMode",
+                "params": [
+                    {"name": "onoff", "value": "0", "isinput": True},
+                    {"name": "result", "value": "0", "isinput": False},
+                ],
+            }
+        ],
+        "sort": "8,1,3",
+        "id": 45059,
+        "category": "设置,显示",
+        "desc": "主屏开关%d",
+        "property": "SCREENS",
+        "inargs": [
+            {
+                "name": "mainScreenOnOff",
+                "type": 7,
+                "desc": "int,radio,息屏:0*亮屏:1",
+                "value": "0",
+            }
+        ],
+        "outargs": [],
+    },
+    {
+        "name": "副屏开关",
+        "version": "H53A3632802AS",
+        "type": 0,
+        "steps": [
+            {
+                "type": 1,
+                "judgement": "",
+                "expression": {},
+                "serviceId": "0x0004",
+                "methodId": "0x0012",
+                "service": "Driving",
+                "instance": 1,
+                "method": "setSecondScreenOnOffMode",
+                "params": [
+                    {"name": "onoff", "value": "0", "isinput": True},
+                    {"name": "result", "value": "0", "isinput": False},
+                ],
+            }
+        ],
+        "sort": "8,1,4",
+        "id": 45060,
+        "category": "设置,显示",
+        "desc": "副屏开关%d",
+        "property": "SCREENS",
+        "inargs": [
+            {
+                "name": "secondScreenOnOff",
+                "type": 7,
+                "desc": "int,radio,息屏:0*亮屏:1",
+                "value": "0",
+            }
+        ],
+        "outargs": [],
+    },
 ]
 
 
