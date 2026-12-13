@@ -83,7 +83,7 @@ trap cleanup EXIT
 
 if "${ADB[@]}" shell id 2>/dev/null | grep -q 'uid=0('; then
   ROOT_MODE="native"
-elif "${ADB[@]}" shell "su 0,shell sh -p -c 'id'" 2>/dev/null | grep -q 'uid=0('; then
+elif "${ADB[@]}" shell "su 0,shell sh -p -c 'grep -q \"CapEff:.*0000000000000000\" /proc/self/status && exit 1; id'" 2>/dev/null | grep -q 'uid=0('; then
   ROOT_MODE="su"
 fi
 

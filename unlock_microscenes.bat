@@ -98,7 +98,7 @@ if not errorlevel 1 (
     set "ROOT_MODE=native"
 )
 if not defined ROOT_MODE (
-    "%ADB_BIN%" %ADB_SERIAL% shell "su 0,shell sh -p -c 'id'" 2>nul | findstr /C:"uid=0(" >nul
+    "%ADB_BIN%" %ADB_SERIAL% shell "su 0,shell sh -p -c 'grep -q CapEff:.*0000000000000000 /proc/self/status && exit 1; id'" 2>nul | findstr /C:"uid=0(" >nul
     if not errorlevel 1 set "ROOT_MODE=su"
 )
 if not defined ROOT_MODE (
